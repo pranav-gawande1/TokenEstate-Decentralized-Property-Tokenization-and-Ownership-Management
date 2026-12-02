@@ -9,12 +9,23 @@ import { Button } from '../../components/ui/Button';
 import { Card, CardHeader, CardContent } from '../../components/ui/Card';
 import { ShieldCheck, CheckCircle2, XCircle, ArrowRight, FileText } from 'lucide-react';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { Modal } from '../../components/ui/Modal';
+import { Textarea } from '../../components/ui/Textarea';
 import { APP_CONFIG } from '../../constants';
+import { walletService } from '../../services/blockchain/walletService';
+import { useAuth } from '../../context/AuthContext';
+import { useWallet } from '../../context/WalletContext';
+import { useToast } from '../../context/ToastContext';
 
 export const GovernmentRegistrationsPage: React.FC = () => {
+  const { user } = useAuth();
+  const { wallet, connectWallet } = useWallet();
+  const toast = useToast();
   const [properties, setProperties] = useState<Property[]>([]);
   const [pendingOnly, setPendingOnly] = useState(false);
   const [selectedToApprove, setSelectedToApprove] = useState<Property | null>(null);
+  const [selectedToReject, setSelectedToReject] = useState<Property | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
   const [isApproving, setIsApproving] = useState(false);
 
   const loadData = async (force = false) => {
@@ -33,19 +44,73 @@ export const GovernmentRegistrationsPage: React.FC = () => {
     ? properties.filter(p => p.status === 'pending_verification')
     : properties;
 
+  const signOfficerDecision = async (target: Property, action: 'APPROVE' | 'REJECT', details: string) => {
+    if (!user?.wallet_address) {
+      throw new Error('Officer account has no verified wallet address.');
+    }
+    let activeAddress = wallet.address;
+    if (!wallet.isConnected || !activeAddress) {
+      const connected = await connectWallet('metamask');
+      activeAddress = connected.address;
+    }
+    if (!activeAddress || activeAddress.toLowerCase() !== user.wallet_address.toLowerCase()) {
+      throw new Error(
+        `Connected MetaMask account (${activeAddress || 'none'}) does not match your verified officer wallet (${user.wallet_address}).`,
+      );
+    }
+    const message =
+      `TokenEstate Officer Adjudication\n` +
+      `Action: ${action}\n` +
+      `Property ID: ${target.id}\n` +
+      `Survey Number: ${target.surveyNumber}\n` +
+      `Officer Wallet: ${user.wallet_address}\n` +
+      `Details: ${details}\n` +
+      `Timestamp: ${new Date().toISOString()}`;
+    const signature = await walletService.signMessage(message, activeAddress);
+    return { officerAddress: user.wallet_address, signature, message };
+  };
+
   const handleConfirmApproval = async () => {
     if (!selectedToApprove) return;
     setIsApproving(true);
     try {
+      const notes = 'Cadastral survey & statutory deeds verified and approved by officer.';
+      const { officerAddress, signature, message } = await signOfficerDecision(selectedToApprove, 'APPROVE', notes);
       await propertyService.approveProperty(
         selectedToApprove.id,
-        '0xAB309F14a601569BdB21E885B9E780c109A0191D',
-        'Cadastral survey & statutory deeds verified and approved on Polygon blockchain.'
+        officerAddress,
+        notes,
+        signature,
+        message,
       );
       setSelectedToApprove(null);
-      loadData();
-    } catch (e) {
-      console.error(e);
+      toast.success('Property registration approved.', 'Approved');
+      loadData(true);
+    } catch (e: any) {
+      toast.error(e?.message || 'Failed to approve property.', 'Approval Error');
+    } finally {
+      setIsApproving(false);
+    }
+  };
+
+  const handleConfirmRejection = async () => {
+    if (!selectedToReject || !rejectReason.trim()) return;
+    setIsApproving(true);
+    try {
+      const { officerAddress, signature, message } = await signOfficerDecision(selectedToReject, 'REJECT', rejectReason.trim());
+      await propertyService.rejectProperty(
+        selectedToReject.id,
+        officerAddress,
+        rejectReason.trim(),
+        signature,
+        message,
+      );
+      setSelectedToReject(null);
+      setRejectReason('');
+      toast.info('Property registration rejected.', 'Rejected');
+      loadData(true);
+    } catch (e: any) {
+      toast.error(e?.message || 'Failed to reject property.', 'Rejection Error');
     } finally {
       setIsApproving(false);
     }
@@ -118,14 +183,25 @@ export const GovernmentRegistrationsPage: React.FC = () => {
             </Button>
           </Link>
           {p.status === 'pending_verification' && (
-            <Button
-              variant="success"
-              size="sm"
-              onClick={() => setSelectedToApprove(p)}
-              leftIcon={<ShieldCheck className="w-3.5 h-3.5" />}
-            >
-              Sign
-            </Button>
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-red-600 border-red-200 hover:bg-red-50"
+                onClick={() => setSelectedToReject(p)}
+                leftIcon={<XCircle className="w-3.5 h-3.5" />}
+              >
+                Reject
+              </Button>
+              <Button
+                variant="success"
+                size="sm"
+                onClick={() => setSelectedToApprove(p)}
+                leftIcon={<ShieldCheck className="w-3.5 h-3.5" />}
+              >
+                Approve
+              </Button>
+            </>
           )}
         </div>
       ),
@@ -187,6 +263,51 @@ export const GovernmentRegistrationsPage: React.FC = () => {
             { label: 'Target Network', value: APP_CONFIG.network.name },
           ]}
         />
+      )}
+      {/* Rejection Modal */}
+      {selectedToReject && (
+        <Modal
+          isOpen={!!selectedToReject}
+          onClose={() => {
+            setSelectedToReject(null);
+            setRejectReason('');
+          }}
+          title="Reject Property Registration"
+          subtitle={`Specify statutory reason for rejecting ${selectedToReject.title}.`}
+          maxWidth="md"
+        >
+          <div className="space-y-4">
+            <Textarea
+              label="Rejection Reason"
+              required
+              rows={4}
+              value={rejectReason}
+              onChange={e => setRejectReason(e.target.value)}
+              placeholder="e.g., Survey number discrepancy or incomplete title deed..."
+            />
+            <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSelectedToReject(null);
+                  setRejectReason('');
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={handleConfirmRejection}
+                disabled={!rejectReason.trim()}
+                isLoading={isApproving}
+              >
+                Confirm Rejection
+              </Button>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );

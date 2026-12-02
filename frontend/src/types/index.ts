@@ -156,7 +156,7 @@ export interface FraudCheckReport {
   lastAudited: string;
 }
 
-export type Web3Network = 'polygon-amoy' | 'polygon-mainnet' | 'ethereum' | 'unsupported';
+export type Web3Network = 'polygon-amoy' | 'polygon-mainnet' | 'ethereum' | 'localhost' | 'unsupported';
 
 export interface WalletState {
   isConnected: boolean;

@@ -12,6 +12,8 @@ from database import Base
 class RegistrationStatus(str, enum.Enum):
     PENDING_BLOCKCHAIN = "PENDING_BLOCKCHAIN"
     REGISTERED = "REGISTERED"
+    VERIFIED = "VERIFIED"
+    REJECTED = "REJECTED"
     RECONCILIATION_REQUIRED = "RECONCILIATION_REQUIRED"
     FAILED = "FAILED"
 
@@ -75,6 +77,10 @@ class Property(Base):
     blockchain_status: Mapped[BlockchainStatus] = mapped_column(
         String(40), nullable=False
     )
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    reviewed_by_wallet: Mapped[str | None] = mapped_column(String(42), nullable=True)
+    review_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

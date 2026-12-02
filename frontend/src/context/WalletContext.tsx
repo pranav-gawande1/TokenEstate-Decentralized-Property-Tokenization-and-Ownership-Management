@@ -11,7 +11,7 @@ interface WalletContextType {
   isWalletModalOpen: boolean;
   openWalletModal: () => void;
   closeWalletModal: () => void;
-  connectWallet: (providerType?: 'metamask' | 'demo') => Promise<void>;
+  connectWallet: (providerType?: 'metamask' | 'demo') => Promise<WalletState>;
   disconnectWallet: () => void;
   switchRole: (role: UserRole) => void;
   switchNetwork: (network?: Web3Network) => Promise<void>;
@@ -37,13 +37,15 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const openWalletModal = useCallback(() => setIsWalletModalOpen(true), []);
   const closeWalletModal = useCallback(() => setIsWalletModalOpen(false), []);
 
-  const connectWallet = useCallback(async (providerType: 'metamask' | 'demo' = 'demo') => {
+  const connectWallet = useCallback(async (providerType: 'metamask' | 'demo' = 'metamask') => {
     try {
-      await walletService.connectWallet(providerType);
-      toast.success('Wallet connected to Polygon Amoy network.', 'Wallet Connected');
+      const next = await walletService.connectWallet(providerType);
+      toast.success(`Wallet connected to ${APP_CONFIG.network.name}.`, 'Wallet Connected');
       setIsWalletModalOpen(false);
+      return next;
     } catch (err: any) {
       toast.error(err.message || 'Failed to connect wallet.', 'Connection Error');
+      throw err;
     }
   }, [toast]);
 

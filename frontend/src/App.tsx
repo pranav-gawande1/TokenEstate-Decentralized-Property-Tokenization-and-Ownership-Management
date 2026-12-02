@@ -5,6 +5,7 @@ import { AuthProvider } from './context/AuthContext';
 import { WalletProvider } from './context/WalletContext';
 import { AppLayout } from './components/layout/AppLayout';
 import { AuthGuard } from './components/auth/AuthGuard';
+import { WalletGuard } from './components/auth/WalletGuard';
 import { PublicOnlyRoute } from './components/auth/PublicOnlyRoute';
 import { RoleGuard } from './components/auth/RoleGuard';
 
@@ -31,6 +32,7 @@ import { FraudDetectionPage } from './pages/admin/FraudDetectionPage';
 import { SettingsPage } from './pages/settings/SettingsPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { SignupPage } from './pages/auth/SignupPage';
+import { ConnectWalletPage } from './pages/auth/ConnectWalletPage';
 
 export function App() {
   return (
@@ -62,15 +64,26 @@ export function App() {
                 }
               />
 
-              {/* Authenticated Workspace Shell */}
+              {/* Mandatory MetaMask Wallet Setup (Authenticated, before workspace access) */}
+              <Route
+                path="/connect-wallet"
+                element={
+                  <AuthGuard>
+                    <ConnectWalletPage />
+                  </AuthGuard>
+                }
+              />
+
+              {/* Authenticated + Wallet-Verified Workspace Shell */}
               <Route
                 element={
                   <AuthGuard>
-                    <AppLayout />
+                    <WalletGuard>
+                      <AppLayout />
+                    </WalletGuard>
                   </AuthGuard>
                 }
               >
-                <Route path="/connect-wallet" element={<Navigate to="/dashboard" replace />} />
 
                 {/* Workspace Dashboard */}
                 <Route path="/dashboard" element={<DashboardPage />} />

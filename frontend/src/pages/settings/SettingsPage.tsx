@@ -70,10 +70,9 @@ export const SettingsPage: React.FC = () => {
     try {
       await authService.updateProfile({
         full_name: fullName,
-        wallet_address: walletAddressInput,
       });
       await refreshUser();
-      toast.success('Your profile details and wallet address have been saved to the database.', 'Profile Updated');
+      toast.success('Your profile name has been updated. Wallet changes require MetaMask signature verification.', 'Profile Updated');
     } catch (err: any) {
       toast.error(err.message || 'Failed to update profile.', 'Update Error');
     } finally {

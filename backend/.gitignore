@@ -72,3 +72,4 @@ Thumbs.db
 /__pycache__/crypto_hash.cpython-311.pyc
 /__pycache__/fraud_detector.cpython-311.pyc
 /__pycache__/ipfs_service.cpython-311.pyc
+/test_deeds

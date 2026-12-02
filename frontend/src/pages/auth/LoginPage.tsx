@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { authService } from '../../services/authService';
+import { useAuth } from '../../context/AuthContext';
 
 interface DemoUser {
   label: string;
@@ -59,6 +60,7 @@ const DEMO_USERS: DemoUser[] = [
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { loginSession } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -76,13 +78,18 @@ export function LoginPage() {
     setIsLoading(true);
 
     try {
-      await authService.login({
+      const response = await authService.login({
         username_or_email: email.trim().toLowerCase(),
         password,
       });
+      loginSession(response.access_token, response.user);
 
       const destination = (location.state as any)?.from?.pathname || '/dashboard';
-      navigate(destination, { replace: true });
+      if (!response.user.wallet_verified || !response.user.wallet_address) {
+        navigate('/connect-wallet', { state: { from: { pathname: destination } }, replace: true });
+      } else {
+        navigate(destination, { replace: true });
+      }
     } catch (err) {
       setError(
         err instanceof Error

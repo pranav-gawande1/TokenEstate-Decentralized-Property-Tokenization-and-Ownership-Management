@@ -2,12 +2,14 @@ import React from 'react';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { useWallet } from '../../context/WalletContext';
+import { useAuth } from '../../context/AuthContext';
 import { DEMO_WALLETS, APP_CONFIG } from '../../constants';
 import type { UserRole } from '../../types';
 import { Wallet, Shield, Check, ExternalLink, ArrowRight, UserCheck } from 'lucide-react';
 import { AddressDisplay } from '../ui/AddressDisplay';
 
 export const WalletModal: React.FC = () => {
+  const { user } = useAuth();
   const {
     wallet,
     role,
@@ -18,6 +20,10 @@ export const WalletModal: React.FC = () => {
     switchRole,
     switchNetwork,
   } = useWallet();
+
+  const isAccountMismatch =
+    Boolean(wallet.isConnected && wallet.address && user?.wallet_address) &&
+    wallet.address!.toLowerCase() !== user!.wallet_address.toLowerCase();
 
   const roles: { role: UserRole; title: string; desc: string; address: string }[] = [
     {
@@ -69,13 +75,19 @@ export const WalletModal: React.FC = () => {
               </span>
               <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                Active on Polygon Amoy
+                Active on {APP_CONFIG.network.name}
               </span>
             </div>
 
+            {isAccountMismatch && (
+              <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs">
+                MetaMask account mismatch: connected account does not match your verified account wallet ({user?.wallet_address}). Switch accounts in MetaMask before signing transactions.
+              </div>
+            )}
+
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
               <div>
-                <p className="text-xs font-semibold text-slate-900">{DEMO_WALLETS[role].name}</p>
+                <p className="text-xs font-semibold text-slate-900">{user?.full_name || DEMO_WALLETS[role].name}</p>
                 <div className="mt-1">
                   <AddressDisplay address={wallet.address || ''} truncateLength={6} showExplorerLink />
                 </div>
@@ -83,7 +95,7 @@ export const WalletModal: React.FC = () => {
               <div className="text-right">
                 <p className="text-xs text-slate-500">Balance</p>
                 <p className="text-sm font-semibold font-mono text-slate-900">
-                  {wallet.balanceMatic} MATIC
+                  {wallet.balanceMatic} {APP_CONFIG.network.currencySymbol}
                 </p>
               </div>
             </div>
@@ -105,13 +117,6 @@ export const WalletModal: React.FC = () => {
                 leftIcon={<Wallet className="w-4 h-4" />}
               >
                 Connect MetaMask
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => connectWallet('demo')}
-              >
-                Connect Demo Provider
               </Button>
             </div>
           </div>

@@ -31,6 +31,15 @@ class MockBlockchainService:
         self.properties[property_id] = BlockchainProperty(property_id, owner, metadata_hash, int(time.time()), True)
         return BlockchainRegistrationResult(property_id, owner, metadata_hash, tx, block, self.contract_address, self.chain_id, self.status)
 
+    async def verify_transaction_receipt(
+        self, tx_hash: str, property_id: str, owner: str, metadata_hash: str
+    ) -> BlockchainRegistrationResult:
+        self.properties[property_id] = BlockchainProperty(property_id, owner, metadata_hash, int(time.time()), True)
+        return BlockchainRegistrationResult(
+            property_id, owner, metadata_hash, tx_hash, 100 + len(self.properties),
+            self.contract_address, self.chain_id, self.status,
+        )
+
     async def get_property(self, property_id: str) -> BlockchainProperty:
         return self.properties.get(property_id, BlockchainProperty(property_id, "0x0000000000000000000000000000000000000000", "0x" + "0" * 64, 0, False))
 

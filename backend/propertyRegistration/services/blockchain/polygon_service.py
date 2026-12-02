@@ -47,19 +47,26 @@ class PolygonBlockchainService:
             property_key = self._property_key(property_id)
             metadata_bytes = bytes.fromhex(metadata_hash.removeprefix("0x"))
             nonce = self.w3.eth.get_transaction_count(self.account.address, "pending")
-            tx = self.contract.functions.registerProperty(property_key, owner, metadata_bytes).build_transaction({
+            gas_price = self.w3.eth.gas_price
+            tx_params: dict = {
                 "from": self.account.address,
                 "nonce": nonce,
                 "chainId": self.settings.polygon_chain_id,
                 "gas": 300000,
-                "maxFeePerGas": self.w3.to_wei(100, "gwei"),
-                "maxPriorityFeePerGas": self.w3.to_wei(30, "gwei"),
-            })
+            }
+            if self.settings.polygon_chain_id == 31337:
+                tx_params["gasPrice"] = gas_price
+            else:
+                tx_params["maxFeePerGas"] = max(gas_price * 2, self.w3.to_wei(50, "gwei"))
+                tx_params["maxPriorityFeePerGas"] = self.w3.to_wei(30, "gwei")
+            tx = self.contract.functions.registerProperty(property_key, owner, metadata_bytes).build_transaction(tx_params)
             signed = self.w3.eth.account.sign_transaction(tx, self.settings.registrar_private_key)
             tx_hash = self.w3.eth.send_raw_transaction(signed.raw_transaction)
             try:
-                receipt = self.w3.eth.wait_for_transaction_receipt(
-                    tx_hash, timeout=self.settings.blockchain_confirmation_timeout,
+                receipt = await asyncio.to_thread(
+                    self.w3.eth.wait_for_transaction_receipt,
+                    tx_hash,
+                    timeout=self.settings.blockchain_confirmation_timeout,
                     poll_latency=self.settings.blockchain_poll_interval,
                 )
             except TimeExhausted:
@@ -82,7 +89,43 @@ class PolygonBlockchainService:
             return BlockchainRegistrationResult(property_id, owner, metadata_hash, tx_hash.hex(), receipt["blockNumber"],
                 self.contract.address, self.settings.polygon_chain_id, TransactionStatus.CONFIRMED)
         except Web3Exception as exc:
-            raise BlockchainTransactionError("Polygon transaction failed") from exc
+            raise BlockchainTransactionError(f"Polygon transaction failed: {exc}") from exc
+
+    async def verify_transaction_receipt(
+        self, tx_hash: str, property_id: str, owner: str, metadata_hash: str
+    ) -> BlockchainRegistrationResult:
+        try:
+            owner = Web3.to_checksum_address(owner)
+            expected_key = self._property_key(property_id)
+            metadata_bytes = bytes.fromhex(metadata_hash.removeprefix("0x"))
+            receipt = await asyncio.to_thread(
+                self.w3.eth.wait_for_transaction_receipt,
+                tx_hash,
+                timeout=self.settings.blockchain_confirmation_timeout,
+                poll_latency=self.settings.blockchain_poll_interval,
+            )
+            if receipt["status"] != 1:
+                return BlockchainRegistrationResult(
+                    property_id, owner, metadata_hash, tx_hash, receipt.get("blockNumber"),
+                    self.contract.address, self.settings.polygon_chain_id, TransactionStatus.FAILED,
+                )
+            events = self.contract.events.PropertyRegistered().process_receipt(receipt)
+            if not events:
+                raise BlockchainTransactionError("Transaction did not emit PropertyRegistered")
+            event = events[0]["args"]
+            if event["propertyId"] != expected_key or event["owner"] != owner or event["metadataHash"] != metadata_bytes:
+                raise BlockchainTransactionError("PropertyRegistered event did not match requested registration")
+            return BlockchainRegistrationResult(
+                property_id, owner, metadata_hash, tx_hash, receipt["blockNumber"],
+                self.contract.address, self.settings.polygon_chain_id, TransactionStatus.CONFIRMED,
+            )
+        except TimeExhausted:
+            return BlockchainRegistrationResult(
+                property_id, owner, metadata_hash, tx_hash, None,
+                self.contract.address, self.settings.polygon_chain_id, TransactionStatus.CONFIRMATION_TIMEOUT,
+            )
+        except (Web3Exception, TransactionNotFound) as exc:
+            raise BlockchainTransactionError("Unable to verify blockchain transaction receipt") from exc
 
     async def get_property(self, property_id: str) -> BlockchainProperty:
         try:

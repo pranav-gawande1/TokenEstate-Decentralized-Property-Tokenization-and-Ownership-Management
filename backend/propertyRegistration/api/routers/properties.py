@@ -13,7 +13,15 @@ from propertyRegistration.core.exceptions import (
     BlockchainTransactionError, BlockchainVerificationError, InvalidWalletError,
     PropertyAlreadyExistsError, PropertyNotFoundError, UnauthorizedRegistrationError, WalletNotVerifiedError,
 )
-from propertyRegistration.schemas.property import BlockchainDetailsResponse, PaginatedProperties, PropertyRegistrationRequest, PropertyResponse, VerificationResponse
+from propertyRegistration.schemas.property import (
+    BlockchainDetailsResponse,
+    ConfirmTransactionRequest,
+    PaginatedProperties,
+    PropertyAdjudicationRequest,
+    PropertyRegistrationRequest,
+    PropertyResponse,
+    VerificationResponse,
+)
 from propertyRegistration.services.property_service import PropertyService
 
 router = APIRouter(prefix="/properties", tags=["Property Registration"])
@@ -103,3 +111,70 @@ async def verify_property(
     except BlockchainVerificationError as exc:
         from fastapi import HTTPException
         raise HTTPException(status_code=502, detail="Blockchain verification failed") from exc
+
+
+@router.post("/{property_id}/confirm", response_model=PropertyResponse)
+async def confirm_property_transaction(
+    property_id: UUID,
+    payload: ConfirmTransactionRequest,
+    user: AuthenticatedUser = Depends(require_property_roles("admin", "owner")),
+    service: PropertyService = Depends(get_property_service),
+):
+    try:
+        return await service.confirm_transaction(property_id, payload.tx_hash, user)
+    except PropertyNotFoundError as exc:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (UnauthorizedRegistrationError, BlockchainTransactionError) as exc:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{property_id}/approve", response_model=PropertyResponse)
+async def approve_property(
+    property_id: UUID,
+    payload: PropertyAdjudicationRequest,
+    user: AuthenticatedUser = Depends(require_property_roles("admin", "officer", "registrar")),
+    service: PropertyService = Depends(get_property_service),
+):
+    from fastapi import HTTPException
+    try:
+        return await service.adjudicate_property(
+            property_id,
+            user,
+            approve=True,
+            note_or_reason=payload.notes,
+            wallet_signature=payload.wallet_signature,
+            signature_message=payload.signature_message,
+        )
+    except PropertyNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PropertyAlreadyExistsError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (UnauthorizedRegistrationError, WalletNotVerifiedError, InvalidWalletError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{property_id}/reject", response_model=PropertyResponse)
+async def reject_property(
+    property_id: UUID,
+    payload: PropertyAdjudicationRequest,
+    user: AuthenticatedUser = Depends(require_property_roles("admin", "officer", "registrar")),
+    service: PropertyService = Depends(get_property_service),
+):
+    from fastapi import HTTPException
+    try:
+        return await service.adjudicate_property(
+            property_id,
+            user,
+            approve=False,
+            note_or_reason=payload.reason or payload.notes,
+            wallet_signature=payload.wallet_signature,
+            signature_message=payload.signature_message,
+        )
+    except PropertyNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PropertyAlreadyExistsError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (UnauthorizedRegistrationError, WalletNotVerifiedError, InvalidWalletError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

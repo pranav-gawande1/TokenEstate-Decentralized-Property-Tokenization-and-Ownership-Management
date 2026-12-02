@@ -16,6 +16,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { authService } from '../../services/authService';
+import { useAuth } from '../../context/AuthContext';
 
 interface RoleOption {
   id: string;
@@ -58,6 +59,7 @@ const ROLE_OPTIONS: RoleOption[] = [
 
 export function SignupPage() {
   const navigate = useNavigate();
+  const { loginSession } = useAuth();
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -95,7 +97,7 @@ export function SignupPage() {
         cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '_') ||
         name.trim().toLowerCase().replace(/[^a-zA-Z0-9_]/g, '_');
 
-      await authService.register({
+      const response = await authService.register({
         username: derivedUsername,
         email: cleanEmail,
         password,
@@ -103,8 +105,9 @@ export function SignupPage() {
         role,
         wallet_address: '',
       });
+      loginSession(response.access_token, response.user);
 
-      navigate('/dashboard', { replace: true });
+      navigate('/connect-wallet', { replace: true });
     } catch (err) {
       setError(
         err instanceof Error

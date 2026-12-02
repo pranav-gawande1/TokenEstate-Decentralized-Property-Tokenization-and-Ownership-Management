@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { useWallet } from '../../context/WalletContext';
+import { walletService } from '../../services/blockchain/walletService';
 import { propertyService } from '../../services/blockchain/propertyService';
 import { IPFSService } from '../../services/ipfs/ipfsService';
 import type { Property, PropertyDocument, DocumentType } from '../../types';
@@ -27,8 +29,11 @@ import {
 
 export const PropertyRegisterPage: React.FC = () => {
   const navigate = useNavigate();
-  const { wallet } = useWallet();
+  const { user, hasVerifiedWallet } = useAuth();
+  const { wallet, connectWallet } = useWallet();
   const [currentStep, setCurrentStep] = useState(1);
+
+  const verifiedAddress = user?.wallet_address || wallet.address || '';
 
   // Form State
   const [formData, setFormData] = useState({
@@ -44,11 +49,17 @@ export const PropertyRegisterPage: React.FC = () => {
     landType: 'Freehold Non-Agricultural (NA)',
     lat: 18.5204,
     lng: 73.8567,
-    ownerWallet: wallet.address || '0x7A4F8b2d4A7C159c99Ec1c1106D9412c19e592F1',
+    ownerWallet: verifiedAddress,
     ownershipType: 'Sole Ownership' as 'Sole Ownership' | 'Joint Tenancy' | 'Corporate Title',
     valuationInINR: 28500000,
     valuationInMATIC: 42500,
   });
+
+  useEffect(() => {
+    if (user?.wallet_address) {
+      setFormData(prev => ({ ...prev, ownerWallet: user.wallet_address }));
+    }
+  }, [user?.wallet_address]);
 
   const [documents, setDocuments] = useState<PropertyDocument[]>([]);
   const [selectedDocType, setSelectedDocType] = useState<DocumentType>('Sale Deed');
@@ -76,30 +87,70 @@ export const PropertyRegisterPage: React.FC = () => {
     setDocuments(prev => [...prev, newDoc]);
   };
 
+  const walletMatchesAccount =
+    Boolean(wallet.isConnected && wallet.address && user?.wallet_address) &&
+    wallet.address!.toLowerCase() === user!.wallet_address.toLowerCase();
+
   const handleExecuteRegistration = async () => {
+    if (!user || !hasVerifiedWallet) {
+      setTxState({
+        status: 'failed',
+        error: 'You must verify your MetaMask wallet before registering a property.',
+      });
+      return;
+    }
+
+    if (!formData.title.trim() || !formData.surveyNumber.trim() || !formData.address.trim()) {
+      setTxState({
+        status: 'failed',
+        error: 'Please fill in Property Title, Survey Number, and Address before submitting.',
+      });
+      return;
+    }
+
     setTxState({ status: 'preparing' });
 
     try {
-      await new Promise(r => setTimeout(r, 600));
-      setTxState(prev => ({ ...prev, status: 'signing' }));
+      let activeAddress = wallet.address;
+      if (!wallet.isConnected || !activeAddress) {
+        const connected = await connectWallet('metamask');
+        activeAddress = connected.address;
+      }
 
-      await new Promise(r => setTimeout(r, 800));
-      setTxState(prev => ({ ...prev, status: 'confirming' }));
+      if (!activeAddress || activeAddress.toLowerCase() !== user.wallet_address.toLowerCase()) {
+        throw new Error(
+          `Connected MetaMask account (${activeAddress || 'none'}) does not match your verified account wallet (${user.wallet_address}). Please switch accounts in MetaMask.`,
+        );
+      }
 
-      // Call propertyService
+      await walletService.ensureTargetNetwork();
+
+      setTxState({ status: 'signing' });
+      const signatureMessage =
+        `TokenEstate Property Registration Authorization\n` +
+        `Owner Wallet: ${user.wallet_address}\n` +
+        `Survey Number: ${formData.surveyNumber.trim()}\n` +
+        `Title: ${formData.title.trim()}\n` +
+        `Area: ${Number(formData.areaSqFt)}\n` +
+        `City: ${formData.city.trim()}\n` +
+        `Timestamp: ${new Date().toISOString()}`;
+
+      const walletSignature = await walletService.signMessage(signatureMessage, activeAddress);
+
+      setTxState({ status: 'confirming' });
       const result = await propertyService.registerProperty({
-        title: formData.title || `Cadastral Parcel ${formData.surveyNumber}`,
-        surveyNumber: formData.surveyNumber,
+        title: formData.title.trim() || `Cadastral Parcel ${formData.surveyNumber}`,
+        surveyNumber: formData.surveyNumber.trim(),
         propertyType: formData.propertyType,
-        address: formData.address,
-        city: formData.city,
-        state: formData.state,
-        district: formData.district,
-        pinCode: formData.pinCode,
+        address: formData.address.trim(),
+        city: formData.city.trim(),
+        state: formData.state.trim(),
+        district: formData.district.trim(),
+        pinCode: formData.pinCode.trim(),
         areaSqFt: Number(formData.areaSqFt),
         landType: formData.landType,
         coordinates: { lat: Number(formData.lat), lng: Number(formData.lng) },
-        currentOwnerAddress: formData.ownerWallet,
+        currentOwnerAddress: user.wallet_address,
         ownershipType: formData.ownershipType,
         valuationInINR: Number(formData.valuationInINR),
         valuationInMATIC: Number(formData.valuationInMATIC),
@@ -116,6 +167,8 @@ export const PropertyRegisterPage: React.FC = () => {
             verificationStatus: 'pending',
           }
         ],
+        walletSignature,
+        signatureMessage,
       });
 
       setTxState({
@@ -127,7 +180,7 @@ export const PropertyRegisterPage: React.FC = () => {
     } catch (err: any) {
       setTxState({
         status: 'failed',
-        error: err.message || 'Smart contract transaction rejected by user or RPC.',
+        error: err?.message || 'Smart contract transaction rejected by user or RPC.',
       });
     }
   };
@@ -151,6 +204,19 @@ export const PropertyRegisterPage: React.FC = () => {
           Initiate statutory property intake. All geographic surveys and revenue deeds will be anchored to Polygon state.
         </p>
       </div>
+
+      {!walletMatchesAccount && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <span>
+            {!wallet.isConnected
+              ? `MetaMask is disconnected. Connect your verified wallet (${user?.wallet_address}) to sign and submit property registration.`
+              : `MetaMask account mismatch: connected (${wallet.address}) does not match your verified account wallet (${user?.wallet_address}).`}
+          </span>
+          <Button variant="outline" size="sm" onClick={() => connectWallet('metamask')}>
+            Connect MetaMask
+          </Button>
+        </div>
+      )}
 
       {/* Stepper Navigation */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 border-b border-slate-200 pb-4">
@@ -524,6 +590,11 @@ export const PropertyRegisterPage: React.FC = () => {
                   <p className="text-[11px] text-slate-500">
                     Target Contract: {APP_CONFIG.contracts.landRegistry}
                   </p>
+                  {txState.status === 'failed' && txState.error && (
+                    <p className="text-xs text-red-600 mt-2 font-medium">
+                      {txState.error}
+                    </p>
+                  )}
                 </div>
               </div>
 

@@ -5,6 +5,7 @@ interface AuthContextType {
   user: UserResponse | null;
   token: string | null;
   isAuthenticated: boolean;
+  hasVerifiedWallet: boolean;
   isLoading: boolean;
   loginSession: (token: string, user: UserResponse) => void;
   logout: () => void;
@@ -88,6 +89,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         token,
         isAuthenticated: Boolean(token),
+        hasVerifiedWallet: Boolean(user?.wallet_address && user?.wallet_verified),
         isLoading,
         loginSession,
         logout,

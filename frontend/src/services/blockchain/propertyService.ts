@@ -106,6 +106,8 @@ export const mapProperty = (value: any): Property => {
 
   const statusMap: Record<string, Property['status']> = {
     pending: 'pending_verification',
+    pending_blockchain: 'pending_verification',
+    registered: 'pending_verification',
     submitted: 'pending_verification',
     pending_verification: 'pending_verification',
     verified: 'verified',
@@ -114,7 +116,7 @@ export const mapProperty = (value: any): Property => {
     tokenized: 'tokenized',
   };
 
-  const rawStatus = String(value.status ?? 'pending_verification')
+  const rawStatus = String(value.status ?? value.registration_status ?? 'pending_verification')
     .toLowerCase()
     .replace(/[\s-]+/g, '_');
 
@@ -345,7 +347,11 @@ export class PropertyService {
   }
 
   public async registerProperty(
-    data: RegisterPropertyData,
+    data: RegisterPropertyData & {
+      walletSignature?: string;
+      signatureMessage?: string;
+      txHash?: string;
+    },
   ): Promise<{
     property: Property;
     txHash: string;
@@ -360,14 +366,15 @@ export class PropertyService {
       state: data.state,
       district: data.district,
       pin_code: data.pinCode,
-      area_sq_ft: data.areaSqFt,
+      area: Number(data.areaSqFt),
       land_type: data.landType,
       latitude: data.coordinates?.lat,
       longitude: data.coordinates?.lng,
-      current_owner_address: data.currentOwnerAddress,
       ownership_type: data.ownershipType,
       valuation_in_inr: data.valuationInINR,
-      valuation_in_matic: data.valuationInMATIC,
+      wallet_signature: data.walletSignature,
+      signature_message: data.signatureMessage,
+      tx_hash: data.txHash,
     };
 
     const response = await apiRequest<any>({
@@ -380,8 +387,10 @@ export class PropertyService {
     const property = mapProperty(result);
 
     const txHash = String(
-      response?.tx_hash ??
+      response?.transaction_hash ??
+        response?.tx_hash ??
         response?.txHash ??
+        result?.transaction_hash ??
         result?.tx_hash ??
         result?.txHash ??
         '',
@@ -415,21 +424,41 @@ export class PropertyService {
     return { property, txHash, blockNumber };
   }
 
+  public async confirmPropertyTransaction(
+    recordId: string,
+    txHash: string,
+  ): Promise<Property> {
+    const response = await apiRequest<any, { tx_hash: string }>({
+      endpoint: `${PROPERTY_ENDPOINT}/${recordId}/confirm`,
+      method: 'POST',
+      body: { tx_hash: txHash },
+    });
+    const property = mapProperty(extractProperty(response));
+    mutatePropertiesStore((prev) => [
+      property,
+      ...prev.filter((item) => item.id !== property.id),
+    ]);
+    return property;
+  }
+
   public async approveProperty(
     id: string,
     officerAddress: string,
     notes?: string,
+    walletSignature?: string,
+    signatureMessage?: string,
   ): Promise<{ success: boolean; txHash: string }> {
     const response = await apiRequest<any>({
       endpoint: `${PROPERTY_ENDPOINT}/${encodeURIComponent(id)}/approve`,
       method: 'POST',
       body: {
-        officer_address: officerAddress,
         notes,
+        wallet_signature: walletSignature,
+        signature_message: signatureMessage,
       },
     });
 
-    const txHash = response?.tx_hash ?? response?.txHash ?? '';
+    const txHash = response?.transaction_hash ?? response?.tx_hash ?? response?.txHash ?? '';
 
     mutatePropertiesStore((prev) =>
       prev.map((item) =>
@@ -457,17 +486,20 @@ export class PropertyService {
     id: string,
     officerAddress: string,
     reason: string,
+    walletSignature?: string,
+    signatureMessage?: string,
   ): Promise<{ success: boolean; txHash: string }> {
     const response = await apiRequest<any>({
       endpoint: `${PROPERTY_ENDPOINT}/${encodeURIComponent(id)}/reject`,
       method: 'POST',
       body: {
-        officer_address: officerAddress,
         reason,
+        wallet_signature: walletSignature,
+        signature_message: signatureMessage,
       },
     });
 
-    const txHash = response?.tx_hash ?? response?.txHash ?? '';
+    const txHash = response?.transaction_hash ?? response?.tx_hash ?? response?.txHash ?? '';
 
     mutatePropertiesStore((prev) =>
       prev.map((item) =>

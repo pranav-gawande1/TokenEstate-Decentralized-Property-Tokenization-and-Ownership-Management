@@ -7,7 +7,14 @@ export interface UserResponse {
   full_name: string;
   role: string;
   wallet_address: string;
+  wallet_verified: boolean;
   is_active: boolean;
+}
+
+export interface WalletNonceResponse {
+  nonce: string;
+  message: string;
+  expires_at: string;
 }
 
 export interface TokenResponse {
@@ -65,7 +72,7 @@ class AuthService {
     });
   }
 
-  public async updateProfile(payload: { full_name?: string; wallet_address?: string }): Promise<UserResponse> {
+  public async updateProfile(payload: { full_name?: string }): Promise<UserResponse> {
     const token = this.getToken();
     const updated = await apiRequest<UserResponse, typeof payload>({
       endpoint: '/api/v1/auth/profile',
@@ -76,6 +83,35 @@ class AuthService {
     localStorage.setItem(this.USER_KEY, JSON.stringify(updated));
     window.dispatchEvent(new Event('auth-change'));
     return updated;
+  }
+
+  public async requestWalletNonce(walletAddress: string): Promise<WalletNonceResponse> {
+    return await apiRequest<WalletNonceResponse, { wallet_address: string }>({
+      endpoint: '/api/v1/auth/wallet/nonce',
+      method: 'POST',
+      body: { wallet_address: walletAddress },
+    });
+  }
+
+  public async verifyWalletSignature(
+    walletAddress: string,
+    signature: string,
+    nonce: string,
+  ): Promise<TokenResponse> {
+    const response = await apiRequest<
+      TokenResponse,
+      { wallet_address: string; signature: string; nonce: string }
+    >({
+      endpoint: '/api/v1/auth/wallet/verify',
+      method: 'POST',
+      body: {
+        wallet_address: walletAddress,
+        signature,
+        nonce,
+      },
+    });
+    this.saveSession(response.access_token, response.user);
+    return response;
   }
 
   public saveSession(token: string, user: UserResponse): void {

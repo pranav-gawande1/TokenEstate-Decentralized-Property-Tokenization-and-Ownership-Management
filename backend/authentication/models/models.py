@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional, Dict, Any, List
 from pydantic import BaseModel
-from sqlalchemy import Boolean, DateTime, Integer, String, func, select
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,6 +31,7 @@ class UserResponse(BaseModel):
     full_name: str
     role: str
     wallet_address: str
+    wallet_verified: bool
     is_active: bool
 
 
@@ -46,7 +47,28 @@ class RoleUpdate(BaseModel):
 
 class UserProfileUpdate(BaseModel):
     full_name: Optional[str] = None
-    wallet_address: Optional[str] = None
+
+
+class WalletNonceRequest(BaseModel):
+    wallet_address: str
+
+
+class WalletNonceResponse(BaseModel):
+    nonce: str
+    message: str
+    expires_at: datetime
+
+
+class WalletVerifyRequest(BaseModel):
+    wallet_address: str
+    signature: str
+    nonce: str
+
+
+class WalletVerifyResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
 
 class User(Base):
     __tablename__ = "users"
@@ -58,6 +80,7 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(200), default="", nullable=False)
     role: Mapped[str] = mapped_column(String(50), default=Role.OWNER.value, nullable=False)
     wallet_address: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    wallet_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -72,6 +95,7 @@ class User(Base):
             "full_name": self.full_name,
             "role": self.role,
             "wallet_address": self.wallet_address,
+            "wallet_verified": self.wallet_verified,
             "is_active": self.is_active,
         }
 
@@ -83,8 +107,26 @@ class User(Base):
             full_name=self.full_name,
             role=self.role,
             wallet_address=self.wallet_address or "",
+            wallet_verified=bool(self.wallet_verified),
             is_active=self.is_active,
         )
+
+
+class WalletNonce(Base):
+    __tablename__ = "wallet_nonces"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    wallet_address: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
+    nonce: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 DEMO_USERS = [
@@ -154,6 +196,7 @@ async def seed_demo_users_if_needed(session: AsyncSession) -> None:
                 full_name=acc["full_name"],
                 role=acc["role"],
                 wallet_address=acc["wallet_address"],
+                wallet_verified=True,
                 is_active=True,
             )
             session.add(user)

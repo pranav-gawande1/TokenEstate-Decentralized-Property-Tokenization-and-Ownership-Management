@@ -11,12 +11,19 @@ import { HashDisplay } from '../ui/HashDisplay';
 import { ShieldCheck, XCircle, CheckCircle2, AlertTriangle, FileText, Database } from 'lucide-react';
 import { APP_CONFIG } from '../../constants';
 import { propertyService } from '../../services/blockchain/propertyService';
+import { walletService } from '../../services/blockchain/walletService';
+import { useAuth } from '../../context/AuthContext';
+import { useWallet } from '../../context/WalletContext';
+import { useToast } from '../../context/ToastContext';
 
 export const GovernmentApprovalPanel: React.FC<{
   property: Property;
   onApproveSuccess: () => void;
   onRejectSuccess: () => void;
 }> = ({ property, onApproveSuccess, onRejectSuccess }) => {
+  const { user } = useAuth();
+  const { wallet, connectWallet } = useWallet();
+  const toast = useToast();
   const [isApproveOpen, setIsApproveOpen] = useState(false);
   const [isRejectOpen, setIsRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
@@ -24,18 +31,49 @@ export const GovernmentApprovalPanel: React.FC<{
 
   const fraudReport = propertyService.getFraudReport(property.id);
 
+  const getOfficerSignature = async (action: 'APPROVE' | 'REJECT', details: string) => {
+    if (!user?.wallet_address) {
+      throw new Error('Officer account has no verified wallet address.');
+    }
+    let activeAddress = wallet.address;
+    if (!wallet.isConnected || !activeAddress) {
+      const connected = await connectWallet('metamask');
+      activeAddress = connected.address;
+    }
+    if (!activeAddress || activeAddress.toLowerCase() !== user.wallet_address.toLowerCase()) {
+      throw new Error(
+        `Connected MetaMask account (${activeAddress || 'none'}) does not match your verified officer wallet (${user.wallet_address}).`,
+      );
+    }
+    const message =
+      `TokenEstate Officer Adjudication\n` +
+      `Action: ${action}\n` +
+      `Property ID: ${property.id}\n` +
+      `Survey Number: ${property.surveyNumber}\n` +
+      `Officer Wallet: ${user.wallet_address}\n` +
+      `Details: ${details}\n` +
+      `Timestamp: ${new Date().toISOString()}`;
+    const signature = await walletService.signMessage(message, activeAddress);
+    return { officerAddress: user.wallet_address, signature, message };
+  };
+
   const handleConfirmApproval = async () => {
     setIsLoading(true);
     try {
+      const notes = 'Sub-Registrar verified cadastral survey, deeds & encumbrance certificate. Sanctioned on-chain.';
+      const { officerAddress, signature, message } = await getOfficerSignature('APPROVE', notes);
       await propertyService.approveProperty(
         property.id,
-        '0xAB309F14a601569BdB21E885B9E780c109A0191D',
-        'Sub-Registrar verified cadastral survey, deeds & encumbrance certificate. Sanctioned on-chain.'
+        officerAddress,
+        notes,
+        signature,
+        message,
       );
       setIsApproveOpen(false);
+      toast.success('Property registration approved by officer.', 'Approved');
       onApproveSuccess();
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to approve property.', 'Approval Error');
     } finally {
       setIsLoading(false);
     }
@@ -45,15 +83,19 @@ export const GovernmentApprovalPanel: React.FC<{
     if (!rejectReason.trim()) return;
     setIsLoading(true);
     try {
+      const { officerAddress, signature, message } = await getOfficerSignature('REJECT', rejectReason.trim());
       await propertyService.rejectProperty(
         property.id,
-        '0xAB309F14a601569BdB21E885B9E780c109A0191D',
-        rejectReason
+        officerAddress,
+        rejectReason.trim(),
+        signature,
+        message,
       );
       setIsRejectOpen(false);
+      toast.info('Property registration rejected.', 'Rejected');
       onRejectSuccess();
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to reject property.', 'Rejection Error');
     } finally {
       setIsLoading(false);
     }

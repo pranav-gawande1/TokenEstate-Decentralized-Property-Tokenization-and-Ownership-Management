@@ -35,6 +35,13 @@ class PropertyRegistrationRequest(BaseModel):
     valuation_in_inr: Decimal | None = Field(
         default=None, gt=0, max_digits=20, decimal_places=2
     )
+    wallet_signature: str | None = None
+    signature_message: str | None = None
+    tx_hash: str | None = None
+
+
+class ConfirmTransactionRequest(BaseModel):
+    tx_hash: str = Field(min_length=64, max_length=66)
 
 
 class PropertyResponse(PropertyRegistrationRequest):
@@ -54,8 +61,18 @@ class PropertyResponse(PropertyRegistrationRequest):
 
     registration_status: str
     blockchain_status: str
+    reviewed_by_wallet: str | None = None
+    review_notes: str | None = None
+    reviewed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class PropertyAdjudicationRequest(BaseModel):
+    notes: str | None = Field(default=None, max_length=2000)
+    reason: str | None = Field(default=None, max_length=2000)
+    wallet_signature: str | None = None
+    signature_message: str | None = None
 
 
 class PaginatedProperties(BaseModel):

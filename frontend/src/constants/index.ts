@@ -1,3 +1,7 @@
+const ENV_CHAIN_ID = Number(import.meta.env.VITE_CHAIN_ID || 31337);
+const ENV_RPC_URL = import.meta.env.VITE_RPC_URL || (ENV_CHAIN_ID === 31337 ? 'http://127.0.0.1:8545' : 'https://polygon-amoy-bor-rpc.publicnode.com');
+const ENV_PROPERTY_REGISTRY = import.meta.env.VITE_PROPERTY_REGISTRY_ADDRESS || '0x5FbDB2315678afecb367f032d93F642f64180aa3';
+
 export const APP_CONFIG = {
   appName: 'TokenizeEstate Web3',
   tagline: 'Trust Every Property. Verify Every Record.',
@@ -5,16 +9,16 @@ export const APP_CONFIG = {
   
   // Blockchain Network Config
   network: {
-    name: 'Polygon Amoy Testnet',
-    chainId: 80002,
-    currencySymbol: 'POL / MATIC',
-    rpcUrl: 'https://rpc-amoy.polygon.technology',
-    explorerUrl: 'https://amoy.polygonscan.com',
+    name: ENV_CHAIN_ID === 31337 ? 'Hardhat Localhost' : 'Polygon Amoy Testnet',
+    chainId: ENV_CHAIN_ID,
+    currencySymbol: ENV_CHAIN_ID === 31337 ? 'ETH' : 'POL / MATIC',
+    rpcUrl: ENV_RPC_URL,
+    explorerUrl: ENV_CHAIN_ID === 31337 ? 'http://127.0.0.1:8545' : 'https://amoy.polygonscan.com',
   },
 
   // Smart Contract Architecture
   contracts: {
-    landRegistry: '0x3F95C401fD1865c37E175bB88e6C503e19E923a1',
+    landRegistry: ENV_PROPERTY_REGISTRY,
     propertyNFT: '0x8A791620dd6260079BF849Dc5567aDC3F2FdC318',
     escrowManager: '0x610178dA211FEF7E417bC0e6FeD39F05609AD788',
     auditLogger: '0xB7A5bd0345EF1Cc5E66bf61BdeC17D2461fBd968',
